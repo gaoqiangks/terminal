@@ -112,6 +112,34 @@ namespace winrt::Microsoft::Terminal::Settings::Editor::implementation
         _WindowSettings.DisableAnimations(!value);
     }
 
+    bool GlobalAppearanceViewModel::ShowTabsInTitlebar() const
+    {
+        return _WindowSettings.ShowTabsInTitlebar() && !ShowTabsAtBottom();
+    }
+
+    void GlobalAppearanceViewModel::ShowTabsInTitlebar(bool value)
+    {
+        if (_WindowSettings.ShowTabsInTitlebar() != value)
+        {
+            _WindowSettings.ShowTabsInTitlebar(value);
+            _NotifyChanges(L"HasShowTabsInTitlebar", L"ShowTabsInTitlebar");
+        }
+    }
+
+    bool GlobalAppearanceViewModel::ShowTabsAtBottom() const
+    {
+        return _WindowSettings.ShowTabsAtBottom();
+    }
+
+    void GlobalAppearanceViewModel::ShowTabsAtBottom(bool value)
+    {
+        if (ShowTabsAtBottom() != value)
+        {
+            _WindowSettings.ShowTabsAtBottom(value);
+            _NotifyChanges(L"HasShowTabsAtBottom", L"ShowTabsAtBottom", L"ShowTabsInTitlebar");
+        }
+    }
+
     void GlobalAppearanceViewModel::ShowTitlebarToggled(const winrt::Windows::Foundation::IInspectable& /* sender */, const RoutedEventArgs& /* args */)
     {
         // Set AlwaysShowTabs to true if ShowTabsInTitlebar was toggled OFF -> ON

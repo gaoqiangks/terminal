@@ -90,12 +90,20 @@
             </local:SettingsExpander.HeaderIcon>
             <local:SettingsExpander.Items>
 
+                <!--  Show tabs at the bottom  -->
+                <local:SettingsCard x:Name="ShowTabsAtBottom"
+                                    ContentAlignment="Left">
+                    <CheckBox x:Uid="Globals_ShowTabsAtBottom"
+                              IsChecked="{x:Bind ViewModel.ShowTabsAtBottom, Mode=TwoWay}" />
+                </local:SettingsCard>
+
                 <!--  Hide the title bar  -->
                 <local:SettingsCard x:Name="ShowTitlebar"
                                     ContentAlignment="Left">
                     <CheckBox x:Uid="Globals_ShowTitlebar"
                               Click="{x:Bind ViewModel.ShowTitlebarToggled}"
-                              IsChecked="{x:Bind ViewModel.ShowTabsInTitlebar, Mode=TwoWay}" />
+                              IsChecked="{x:Bind ViewModel.ShowTabsInTitlebar, Mode=TwoWay}"
+                              IsEnabled="{x:Bind mtu:Converters.InvertBoolean(ViewModel.ShowTabsAtBottom), Mode=OneWay}" />
                 </local:SettingsCard>
 
                 <!--  Always show tabs  -->

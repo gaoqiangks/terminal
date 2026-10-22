@@ -75,6 +75,7 @@ namespace TerminalAppLocalTests
         TEST_METHOD(CreateTerminalMuxXamlType);
 
         TEST_METHOD(CreateTerminalPage);
+        TEST_METHOD(TabBarPlacement);
 
         TEST_METHOD(TryDuplicateBadTab);
         TEST_METHOD(TryDuplicateBadPane);
@@ -197,6 +198,68 @@ namespace TerminalAppLocalTests
             VERIFY_IS_NOT_NULL(page);
         });
         VERIFY_SUCCEEDED(result);
+    }
+
+    void TabTests::TabBarPlacement()
+    {
+        TestOnUIThread([]() {
+            for (const auto atBottom : { false, true })
+            {
+                for (const auto inTitlebar : { false, true })
+                {
+                    const auto settings = CascadiaSettings::LoadDefaults();
+                    const auto windowSettings = settings.WindowSettingsDefaults();
+                    windowSettings.ShowTabsAtBottom(atBottom);
+                    windowSettings.ShowTabsInTitlebar(inTitlebar);
+                    windowSettings.AlwaysShowTabs(true);
+
+                    winrt::TerminalApp::WindowProperties properties = *winrt::make_self<winrt::TerminalApp::implementation::WindowProperties>();
+                    winrt::TerminalApp::ContentManager manager = *winrt::make_self<winrt::TerminalApp::implementation::ContentManager>();
+                    winrt::TerminalApp::TerminalPage projectedPage{ properties, manager };
+                    const auto page = winrt::get_self<winrt::TerminalApp::implementation::TerminalPage>(projectedPage);
+                    page->SetSettings(settings, false);
+                    bool titlebarContentSet = false;
+                    page->SetTitleBarContent([&](auto&&, auto&&) { titlebarContentSet = true; });
+                    page->Create();
+
+                    VERIFY_ARE_EQUAL(inTitlebar && !atBottom, titlebarContentSet);
+                    VERIFY_ARE_EQUAL(atBottom ? 3 : 0, Grid::GetRow(page->_tabRow));
+                    VERIFY_ARE_EQUAL(2, Grid::GetRow(page->_tabContent));
+                    VERIFY_ARE_EQUAL(GridUnitType::Auto, page->Root().RowDefinitions().GetAt(3).Height().GridUnitType);
+                    VERIFY_ARE_EQUAL(atBottom ? Controls::Primitives::FlyoutPlacementMode::TopEdgeAlignedLeft :
+                                                Controls::Primitives::FlyoutPlacementMode::BottomEdgeAlignedLeft,
+                                     page->_newTabButton.Flyout().Placement());
+
+                    page->_UpdateTabView();
+                    VERIFY_ARE_EQUAL(Visibility::Visible, page->_tabView.Visibility());
+                    page->SetFocusMode(true);
+                    VERIFY_ARE_EQUAL(Visibility::Collapsed, page->_tabView.Visibility());
+                    VERIFY_ARE_EQUAL(0.0, page->_tabRow.Height());
+                    page->SetFocusMode(false);
+                    VERIFY_ARE_EQUAL(Visibility::Visible, page->_tabView.Visibility());
+
+                    page->SetFullscreen(true);
+                    page->_showTabsFullscreen = false;
+                    page->_UpdateTabView();
+                    VERIFY_ARE_EQUAL(Visibility::Collapsed, page->_tabView.Visibility());
+                    page->_showTabsFullscreen = true;
+                    page->_UpdateTabView();
+                    VERIFY_ARE_EQUAL(Visibility::Visible, page->_tabView.Visibility());
+                    page->SetFullscreen(false);
+
+                    windowSettings.AlwaysShowTabs(false);
+                    page->_UpdateTabView();
+                    VERIFY_ARE_EQUAL(inTitlebar && !atBottom ? Visibility::Visible : Visibility::Collapsed,
+                                     page->_tabView.Visibility());
+
+                    // Reloading placement settings cannot change an existing window's frame.
+                    windowSettings.ShowTabsAtBottom(!atBottom);
+                    page->SetSettings(settings, true);
+                    VERIFY_ARE_EQUAL(atBottom ? 3 : 0, Grid::GetRow(page->_tabRow));
+                    VERIFY_ARE_EQUAL(inTitlebar && !atBottom, page->_showTabsInTitlebar);
+                }
+            }
+        });
     }
 
     // Method Description:

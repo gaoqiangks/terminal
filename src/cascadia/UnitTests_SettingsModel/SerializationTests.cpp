@@ -37,6 +37,7 @@ namespace SettingsModelUnitTests
         TEST_CLASS(SerializationTests);
 
         TEST_METHOD(GlobalSettings);
+        TEST_METHOD(ShowTabsAtBottom);
         TEST_METHOD(Profile);
         TEST_METHOD(ColorScheme);
         TEST_METHOD(Actions);
@@ -148,6 +149,31 @@ namespace SettingsModelUnitTests
 
         RoundtripTest<implementation::GlobalAppSettings>(globalsString);
         RoundtripTest<implementation::GlobalAppSettings>(smallGlobalsString);
+    }
+
+    void SerializationTests::ShowTabsAtBottom()
+    {
+        const auto defaults = winrt::make_self<implementation::GlobalAppSettings>();
+        VERIFY_IS_FALSE(defaults->ShowTabsAtBottom());
+        VERIFY_IS_FALSE(defaults->HasShowTabsAtBottom());
+
+        for (const auto enabled : { false, true })
+        {
+            Json::Value json{ Json::objectValue };
+            json["showTabsAtBottom"] = enabled;
+            json["showTabsInTitlebar"] = true;
+            const auto settings = implementation::GlobalAppSettings::FromJson(json);
+            VERIFY_ARE_EQUAL(enabled, settings->ShowTabsAtBottom());
+            VERIFY_ARE_EQUAL(enabled, settings->ToJson()["showTabsAtBottom"].asBool());
+
+            const auto copy = settings->Copy();
+            VERIFY_ARE_EQUAL(enabled, copy->ShowTabsAtBottom());
+            copy->ShowTabsAtBottom(!enabled);
+            VERIFY_ARE_EQUAL(enabled, settings->ShowTabsAtBottom());
+
+            const auto reloaded = implementation::GlobalAppSettings::FromJson(copy->ToJson());
+            VERIFY_ARE_EQUAL(!enabled, reloaded->ShowTabsAtBottom());
+        }
     }
 
     void SerializationTests::Profile()

@@ -184,6 +184,7 @@ namespace winrt::TerminalApp::implementation
         winrt::com_ptr<TerminalApp::implementation::WindowProperties> _WindowProperties{ nullptr };
 
         std::optional<uint32_t> _loadFromPersistedLayoutIdx{};
+        std::optional<bool> _showTabsInTitlebar;
         std::optional<winrt::Microsoft::Terminal::Settings::Model::WindowLayout> _cachedLayout{ std::nullopt };
 
         Microsoft::Terminal::Settings::Model::CascadiaSettings _settings{ nullptr };

@@ -33,7 +33,12 @@ namespace winrt::Microsoft::Terminal::Settings::Editor::implementation
 
         PERMANENT_OBSERVABLE_PROJECTED_SETTING(_WindowSettings, AlwaysShowTabs);
         PERMANENT_OBSERVABLE_PROJECTED_SETTING(_WindowSettings, ShowTabsFullscreen);
-        PERMANENT_OBSERVABLE_PROJECTED_SETTING(_WindowSettings, ShowTabsInTitlebar);
+        bool ShowTabsInTitlebar() const;
+        void ShowTabsInTitlebar(bool value);
+        bool HasShowTabsInTitlebar() const { return _WindowSettings.HasShowTabsInTitlebar(); }
+        bool ShowTabsAtBottom() const;
+        void ShowTabsAtBottom(bool value);
+        bool HasShowTabsAtBottom() const { return _WindowSettings.HasShowTabsAtBottom(); }
         PERMANENT_OBSERVABLE_PROJECTED_SETTING(_WindowSettings, UseAcrylicInTabRow);
         PERMANENT_OBSERVABLE_PROJECTED_SETTING(_WindowSettings, ShowTitleInTitlebar);
         PERMANENT_OBSERVABLE_PROJECTED_SETTING(_WindowSettings, AlwaysOnTop);

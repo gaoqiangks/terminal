@@ -338,6 +338,10 @@ namespace winrt::TerminalApp::implementation
         _tabView = _tabRow.TabView();
         _rearranging = false;
 
+        _showTabsAtBottom = _currentWindowSettings().ShowTabsAtBottom();
+        _showTabsInTitlebar = _currentWindowSettings().ShowTabsInTitlebar() && !_showTabsAtBottom;
+        Grid::SetRow(_tabRow, _showTabsAtBottom ? 3 : 0);
+
         const auto canDragDrop = _tabDragDropEnabled();
 
         _tabView.CanReorderTabs(canDragDrop);
@@ -349,6 +353,10 @@ namespace winrt::TerminalApp::implementation
         _newTabButton = tabRowImpl->NewTabButton();
         _workspaceFlyout = tabRowImpl->WorkspaceFlyout();
         _workspaceDropdown = tabRowImpl->WorkspaceDropdown();
+        if (_showTabsAtBottom)
+        {
+            _workspaceFlyout.Placement(WUX::Controls::Primitives::FlyoutPlacementMode::TopEdgeAlignedLeft);
+        }
 
         // Set the initial workspace name from the window name.
         // Use raw WindowName() so unnamed windows show no text.
@@ -363,7 +371,7 @@ namespace winrt::TerminalApp::implementation
             }
         });
 
-        if (_currentWindowSettings().ShowTabsInTitlebar())
+        if (_showTabsInTitlebar)
         {
             // Remove the TabView from the page. We'll hang on to it, we need to
             // put it in the titlebar.
@@ -1032,7 +1040,8 @@ namespace winrt::TerminalApp::implementation
     void TerminalPage::_CreateNewTabFlyout()
     {
         auto newTabFlyout = WUX::Controls::MenuFlyout{};
-        newTabFlyout.Placement(WUX::Controls::Primitives::FlyoutPlacementMode::BottomEdgeAlignedLeft);
+        newTabFlyout.Placement(_showTabsAtBottom ? WUX::Controls::Primitives::FlyoutPlacementMode::TopEdgeAlignedLeft :
+                                                   WUX::Controls::Primitives::FlyoutPlacementMode::BottomEdgeAlignedLeft);
 
         // Create profile entries from the NewTabMenu configuration using a
         // recursive helper function. This returns a std::vector of FlyoutItemBases,
@@ -5161,7 +5170,7 @@ namespace winrt::TerminalApp::implementation
             TitlebarBrush(backgroundSolidBrush);
         }
 
-        if (!_currentWindowSettings().ShowTabsInTitlebar())
+        if (!_showTabsInTitlebar)
         {
             _tabRow.Background(TitlebarBrush());
         }

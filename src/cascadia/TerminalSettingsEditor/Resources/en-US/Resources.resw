@@ -2915,4 +2915,8 @@ This action is applied immediately and cannot be undone.</value>
     <value>System integration and notifications</value>
     <comment>Title of a section that groups settings related to system integration and notifications.</comment>
   </data>
+  <data name="Globals_ShowTabsAtBottom.Content" xml:space="preserve">
+    <value>Show tabs at the bottom (requires relaunch)</value>
+    <comment>Toggle for placing the tab bar below the terminal content. A separate title bar is shown. Changing this setting requires relaunching the app.</comment>
+  </data>
 </root>

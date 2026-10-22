@@ -299,6 +299,9 @@ namespace winrt::TerminalApp::implementation
         bool _isMaximized{ false };
         bool _isAlwaysOnTop{ false };
         bool _showTabsFullscreen{ false };
+        // Tab placement changes take effect in new windows, like the titlebar setting.
+        bool _showTabsAtBottom{ false };
+        bool _showTabsInTitlebar{ false };
 
         std::optional<uint32_t> _loadFromPersistedLayoutIdx{};
 

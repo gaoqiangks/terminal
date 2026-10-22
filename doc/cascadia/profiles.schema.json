@@ -2736,6 +2736,11 @@
           "description": "When set to true, the tabs are moved into the titlebar and the titlebar disappears. When set to false, the titlebar sits above the tabs.",
           "type": "boolean"
         },
+        "showTabsAtBottom": {
+          "default": false,
+          "description": "When set to true, the tab bar is displayed below the terminal content and a separate titlebar is shown, overriding showTabsInTitlebar. Requires opening a new window to take effect.",
+          "type": "boolean"
+        },
         "showTerminalTitleInTitlebar": {
           "default": true,
           "description": "When set to true, titlebar displays the title of the selected tab. When set to false, titlebar displays \"Windows Terminal\".",

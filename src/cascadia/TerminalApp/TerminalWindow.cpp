@@ -282,7 +282,14 @@ namespace winrt::TerminalApp::implementation
 
     bool TerminalWindow::GetShowTabsInTitlebar()
     {
-        return _currentWindowSettings().ShowTabsInTitlebar();
+        // The host chooses its window frame once. Keep using that choice after
+        // settings reloads, until a new window is created.
+        if (!_showTabsInTitlebar.has_value())
+        {
+            const auto settings = _currentWindowSettings();
+            _showTabsInTitlebar = settings.ShowTabsInTitlebar() && !settings.ShowTabsAtBottom();
+        }
+        return *_showTabsInTitlebar;
     }
 
     bool TerminalWindow::GetInitialAlwaysOnTop()
@@ -607,7 +614,7 @@ namespace winrt::TerminalApp::implementation
         // GH#2061 - If the global setting "Always show tab bar" is
         // set or if "Show tabs in title bar" is set, then we'll need to add
         // the height of the tab bar here.
-        if (_currentWindowSettings().ShowTabsInTitlebar() && !focusMode)
+        if (GetShowTabsInTitlebar() && !focusMode)
         {
             // In the past, we used to actually instantiate a TitlebarControl
             // and use Measure() to determine the DesiredSize of the control, to
@@ -1335,7 +1342,7 @@ namespace winrt::TerminalApp::implementation
                 static constexpr auto titlebarHeight = 10;
                 pixelSize.Height += (titlebarHeight)*scale;
             }
-            else if (!_currentWindowSettings().ShowTabsInTitlebar())
+            else if (!GetShowTabsInTitlebar())
             {
                 // Hide the title bar = off, Always show tabs = on.
                 static constexpr auto titlebarAndTabBarHeight = 40;
