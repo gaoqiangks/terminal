@@ -24,8 +24,11 @@ namespace Microsoft.Terminal.Wpf
         private ITerminalConnection connection;
         private IntPtr hwnd;
         private IntPtr terminal;
+        private NativeMethods.StringAndLengthCallback clipboardCallback;
         private NativeMethods.ScrollCallback scrollCallback;
-        private NativeMethods.WriteCallback writeCallback;
+        private NativeMethods.StringAndLengthCallback writeCallback;
+
+        private NativeMethods.NullaryCallback pasteRequestedCallback;
 
         private DispatcherWrapper dispatcherWrapper;
 
@@ -83,7 +86,7 @@ namespace Microsoft.Terminal.Wpf
         /// <summary>
         /// Event that is fired when the terminal buffer scrolls from text output.
         /// </summary>
-        internal event EventHandler<(int viewTop, int viewHeight, int bufferSize)> TerminalScrolled;
+        internal event EventHandler<(bool applyViewportTop, int viewportTop, int viewportHeight, int bufferHeight)> TerminalScrolled;
 
         /// <summary>
         /// Gets or sets a value indicating whether if the renderer should automatically resize to fill the control
@@ -184,7 +187,7 @@ namespace Microsoft.Terminal.Wpf
         }
 
         /// <summary>
-        /// Gets the selected text from the terminal renderer and clears the selection.
+        /// Gets the selected text from the terminal renderer.
         /// </summary>
         /// <returns>The selected text, empty if no text is selected.</returns>
         internal string GetSelectedText()
@@ -195,6 +198,54 @@ namespace Microsoft.Terminal.Wpf
             }
 
             return string.Empty;
+        }
+
+        /// <summary>
+        /// Gets a value indicating whether the terminal contains an active selection.
+        /// </summary>
+        /// <returns>true if there is an active selection; otherwise, false.</returns>
+        internal bool IsSelectionActive()
+        {
+            return NativeMethods.TerminalIsSelectionActive(this.terminal);
+        }
+
+        /// <summary>
+        /// Copies the selected text, if there is any, to the system clipboard.
+        /// </summary>
+        internal void CopySelectionToClipboard()
+        {
+            NativeMethods.TerminalCopySelectionToClipboard(this.terminal);
+        }
+
+        /// <summary>
+        /// Reads the text or a list of files on the system clipboard and inserts it into
+        /// the input buffer of the terminal.
+        /// </summary>
+        internal void PasteFromClipboard()
+        {
+            string clipboardContents = Clipboard.GetText();
+            if (string.IsNullOrEmpty(clipboardContents) && Clipboard.ContainsFileDropList())
+            {
+                var dropList = Clipboard.GetFileDropList();
+                foreach (var file in dropList)
+                {
+                    if (clipboardContents != string.Empty)
+                    {
+                        clipboardContents += " ";
+                    }
+
+                    if (file.Contains(" "))
+                    {
+                        clipboardContents = clipboardContents + $"\"{file}\"";
+                    }
+                    else
+                    {
+                        clipboardContents = clipboardContents + file;
+                    }
+                }
+            }
+
+            NativeMethods.TerminalPasteText(this.terminal, clipboardContents);
         }
 
         /// <summary>
@@ -322,9 +373,13 @@ namespace Microsoft.Terminal.Wpf
             var dpiScale = VisualTreeHelper.GetDpi(this);
             NativeMethods.CreateTerminal(hwndParent.Handle, this.dispatcherCallouts, out this.hwnd, out this.terminal);
 
+            this.clipboardCallback = this.OnCopyToClipboard;
             this.scrollCallback = this.OnScroll;
             this.writeCallback = this.OnWrite;
+            this.pasteRequestedCallback = this.OnPasteRequested;
 
+            NativeMethods.TerminalRegisterCopyToClipboardCallback(this.terminal, this.clipboardCallback);
+            NativeMethods.TerminalRegisterPasteRequestedCallback(this.terminal, this.pasteRequestedCallback);
             NativeMethods.TerminalRegisterScrollCallback(this.terminal, this.scrollCallback);
             NativeMethods.TerminalRegisterWriteCallback(this.terminal, this.writeCallback);
 
@@ -443,15 +498,33 @@ namespace Microsoft.Terminal.Wpf
             NativeMethods.TerminalSendOutput(this.terminal, e.Data);
         }
 
-        private void OnScroll(int viewTop, int viewHeight, int bufferSize)
+        private void OnScroll(bool applyViewportTop, int viewportTop, int viewportHeight, int bufferHeight)
         {
-            this.TerminalScrolled?.Invoke(this, (viewTop, viewHeight, bufferSize));
+            this.TerminalScrolled?.Invoke(this, (applyViewportTop, viewportTop, viewportHeight, bufferHeight));
         }
 
         private void OnWrite(IntPtr data, int size)
         {
             string str = Marshal.PtrToStringUni(data, size);
             this.Connection?.WriteInput(str);
+        }
+
+        private void OnCopyToClipboard(IntPtr data, int size)
+        {
+            try
+            {
+                string str = Marshal.PtrToStringUni(data, size);
+                this.Dispatcher.InvokeAsync(() => Clipboard.SetText(str));
+            }
+            catch
+            {
+                // Prevent any exception from escaping ABI containment.
+            }
+        }
+
+        private void OnPasteRequested()
+        {
+            this.Dispatcher.InvokeAsync(() => this.PasteFromClipboard());
         }
     }
 }

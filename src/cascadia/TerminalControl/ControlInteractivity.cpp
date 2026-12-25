@@ -253,22 +253,16 @@ namespace winrt::Microsoft::Terminal::Control::implementation
     // - Initiate a paste operation.
     void ControlInteractivity::RequestPasteTextFromClipboard()
     {
-        auto args = winrt::make<PasteFromClipboardEventArgs>(
-            [core = _core](const winrt::hstring& wstr) {
-                core->PasteText(wstr);
-            },
-            _core->BracketedPasteEnabled());
-
         // send paste event up to TermApp
-        PasteFromClipboard.raise(*this, std::move(args));
+        PasteFromClipboard.raise(*this, nullptr);
     }
 
-    std::wstring ControlInteractivity::_getHyperLinkForPointerPress(
-        const Control::MouseButtonState buttonState,
+    std::wstring ControlInteractivity::_getHyperlinkForPointerEvent(
+        const bool isLeftButton,
         const ::Microsoft::Terminal::Core::ControlKeyStates modifiers,
         const til::point terminalPosition) const
     {
-        if (WI_IsFlagSet(buttonState, MouseButtonState::IsLeftButtonDown) && modifiers.IsCtrlPressed())
+        if (isLeftButton && modifiers.IsCtrlPressed())
         {
             return _core->GetHyperlink(terminalPosition.to_core_point());
         }
@@ -282,6 +276,8 @@ namespace winrt::Microsoft::Terminal::Control::implementation
                                               const ::Microsoft::Terminal::Core::ControlKeyStates modifiers,
                                               const Core::Point pixelPosition)
     {
+        _core->ResetCursorBlinkTimeout();
+
         // Un-rounded coordinates; we only round when selecting text
         const auto terminalPosition = _getTerminalPosition(til::point{ pixelPosition }, false);
 
@@ -293,7 +289,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         _pointerPressedInBounds = true;
 
         // GH#9396: we prioritize hyper-link over VT mouse events
-        if (const auto hyperlink = _getHyperLinkForPointerPress(buttonState, modifiers, terminalPosition); !hyperlink.empty())
+        if (const auto hyperlink = _getHyperlinkForPointerEvent(WI_IsFlagSet(buttonState, MouseButtonState::IsLeftButtonDown), modifiers, terminalPosition); !hyperlink.empty())
         {
             const auto clickCount = _numberOfClicks(pixelPosition, timestamp);
             // Handle hyper-link only on the first click to prevent multiple activations
@@ -387,6 +383,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
 
     void ControlInteractivity::TouchPressed(const Core::Point contactPoint)
     {
+        _core->ResetCursorBlinkTimeout();
         _touchAnchor = contactPoint;
     }
 
@@ -396,6 +393,8 @@ namespace winrt::Microsoft::Terminal::Control::implementation
                                             const ::Microsoft::Terminal::Core::ControlKeyStates modifiers,
                                             const Core::Point pixelPosition)
     {
+        _core->ResetCursorBlinkTimeout();
+
         const auto terminalPosition = _getTerminalPosition(til::point{ pixelPosition }, false);
         // Returning true from this function indicates that the caller should do no further processing of this movement.
         bool handledCompletely = false;
@@ -489,6 +488,8 @@ namespace winrt::Microsoft::Terminal::Control::implementation
 
     void ControlInteractivity::TouchMoved(const Core::Point newTouchPoint)
     {
+        _core->ResetCursorBlinkTimeout();
+
         if (_focused &&
             _touchAnchor)
         {
@@ -515,7 +516,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
 
                 // Update the Core's viewport position, and raise a
                 // ScrollPositionChanged event to update the scrollbar
-                UpdateScrollbar(newValue);
+                ScrollToOffset(newValue);
 
                 // Use this point as our new scroll anchor.
                 _touchAnchor = newTouchPoint;
@@ -529,13 +530,16 @@ namespace winrt::Microsoft::Terminal::Control::implementation
                                                const ::Microsoft::Terminal::Core::ControlKeyStates modifiers,
                                                const Core::Point pixelPosition)
     {
+        _core->ResetCursorBlinkTimeout();
         _pointerPressedInBounds = false;
 
         const auto terminalPosition = _getTerminalPosition(til::point{ pixelPosition }, false);
+        const auto isLeftMouseRelease = pointerUpdateKind == WM_LBUTTONUP;
+
         // Short-circuit isReadOnly check to avoid warning dialog
         if (!_core->IsInReadOnlyMode() && _canSendVTMouseInput(modifiers))
         {
-            if (const auto hyperlink = _getHyperLinkForPointerPress(buttonState, modifiers, terminalPosition); !hyperlink.empty())
+            if (const auto hyperlink = _getHyperlinkForPointerEvent(isLeftMouseRelease, modifiers, terminalPosition); !hyperlink.empty())
             {
                 // GH#20630: Avoid emitting hyperlink clicks as VT mouse releases.
                 // We handled the hyperlink click in PointerPressed after all.
@@ -549,8 +553,6 @@ namespace winrt::Microsoft::Terminal::Control::implementation
 
         // Only a left click release when copy on select is active should perform a copy.
         // Right clicks and middle clicks should not need to do anything when released.
-        const auto isLeftMouseRelease = pointerUpdateKind == WM_LBUTTONUP;
-
         if (_core->CopyOnSelect() &&
             isLeftMouseRelease &&
             _selectionNeedsToBeCopied)
@@ -587,7 +589,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
                                           const Core::Point pixelPosition,
                                           const Control::MouseButtonState buttonState)
     {
-        const auto terminalPosition = _getTerminalPosition(til::point{ pixelPosition }, false);
+        _core->ResetCursorBlinkTimeout();
 
         // Short-circuit isReadOnly check to avoid warning dialog.
         //
@@ -603,6 +605,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
             // here with a PointerPoint. However, as of #979, we don't have a
             // PointerPoint to work with. So, we're just going to do a
             // mousewheel event manually
+            const auto terminalPosition = _getTerminalPosition(til::point{ pixelPosition }, false);
             return _sendMouseEventHelper(terminalPosition,
                                          delta.Y != 0 ? WM_MOUSEWHEEL : WM_MOUSEHWHEEL,
                                          modifiers,
@@ -692,7 +695,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
 
         // Update the Core's viewport position, and raise a
         // ScrollPositionChanged event to update the scrollbar
-        UpdateScrollbar(newValue);
+        ScrollToOffset(newValue);
 
         if (isLeftButtonPressed)
         {
@@ -703,22 +706,17 @@ namespace winrt::Microsoft::Terminal::Control::implementation
     }
 
     // Method Description:
-    // - Update the scroll position in such a way that should update the
+    // - Update the scroll position in such a way that might update the
     //   scrollbar. For example, when scrolling the buffer with the mouse or
     //   touch input. This will both update the Core's Terminal's buffer
     //   location, then also raise our own ScrollPositionChanged event.
-    //   UserScrollViewport _won't_ raise the core's ScrollPositionChanged
-    //   event, because it's assumed that's already being called from a context
-    //   that knows about the change to the scrollbar. So we need to raise the
-    //   event on our own.
-    // - The hosting control should make sure to listen to our own
-    //   ScrollPositionChanged event and use that as an opportunity to update
-    //   the location of the scrollbar.
+    //   If the update originated from the scroll bar, UserScrollViewport
+    //   may still raise a scroll event to keep adornments in sync.
     // Arguments:
     // - newValue: The new top of the viewport
     // Return Value:
     // - <none>
-    void ControlInteractivity::UpdateScrollbar(const float newValue)
+    void ControlInteractivity::ScrollToOffset(const float newValue, bool fromScrollBar)
     {
         // Set this as the new value of our internal scrollbar representation.
         // We're doing this so we can accumulate fractional amounts of a row to
@@ -731,13 +729,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         const auto viewTop = std::lround(_internalScrollbarPosition);
         if (viewTop != _core->ScrollOffset())
         {
-            _core->UserScrollViewport(viewTop);
-
-            // _core->ScrollOffset() is now set to newValue
-            ScrollPositionChanged.raise(*this,
-                                        winrt::make<ScrollPositionChangedArgs>(_core->ScrollOffset(),
-                                                                               _core->ViewportSize().Height,
-                                                                               _core->BufferHeight()));
+            _core->UserScrollViewport(viewTop, fromScrollBar);
         }
     }
 
@@ -799,18 +791,14 @@ namespace winrt::Microsoft::Terminal::Control::implementation
     til::point ControlInteractivity::_getTerminalPosition(const til::point pixelPosition, bool roundToNearestCell)
     {
         // Get the size of the font, which is in pixels
-        const auto fontSize{ _core->GetFont().GetSize() };
-
-        if (roundToNearestCell)
-        {
+        const auto fontSize{ _core->GetFont().GetCellSizeInPhysicalPx() };
+        const auto x = static_cast<double>(pixelPosition.x) / fontSize.width;
+        const auto y = static_cast<double>(pixelPosition.y) / fontSize.height;
+        return {
             // GH#5099: round the x-value to the nearest cell
-            til::point result;
-            result.x = gsl::narrow_cast<til::CoordType>(std::round(gsl::narrow_cast<double>(pixelPosition.x) / fontSize.width));
-            result.y = pixelPosition.y / fontSize.height;
-            return result;
-        }
-        // Convert the location in pixels to characters within the current viewport.
-        return pixelPosition / fontSize;
+            gsl::narrow_cast<til::CoordType>(roundToNearestCell ? std::round(x) : std::floor(x)),
+            gsl::narrow_cast<til::CoordType>(std::floor(y)),
+        };
     }
 
     bool ControlInteractivity::_sendMouseEventHelper(const til::point terminalPosition,
@@ -934,7 +922,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
             {
                 static constexpr auto microSecPerSec = 1000000.0;
                 const auto deltaTime = std::chrono::duration_cast<std::chrono::microseconds>(timeNow - *_lastAutoScrollUpdateTime).count() / microSecPerSec;
-                UpdateScrollbar(static_cast<float>(_core->ScrollOffset()) + static_cast<float>(_autoScrollVelocity * deltaTime));
+                ScrollToOffset(static_cast<float>(_core->ScrollOffset()) + static_cast<float>(_autoScrollVelocity * deltaTime));
 
                 if (_autoScrollingPointerPoint)
                 {

@@ -104,7 +104,7 @@ struct CallbackBasedConnection : public winrt::implements<CallbackBasedConnectio
     til::typed_event<winrt::Microsoft::Terminal::TerminalConnection::ITerminalConnection> StateChanged;
 
 public:
-    PWRITECB _pfnWriteCallback{ nullptr };
+    PSTRINGANDLENGTHCB _pfnWriteCallback{ nullptr };
     void OriginateOutputFromConnection(const wchar_t* data)
     {
         std::wstring_view str{ data };
@@ -357,7 +357,7 @@ struct HwndTerminal : public Microsoft::Console::Types::IControlAccessibilityInf
             break;
         case WM_KILLFOCUS:
             _interactivity->LostFocus();
-            _focused = true;
+            _focused = false;
             _core->ApplyAppearance(_focused);
             break;
         }
@@ -391,9 +391,25 @@ struct HwndTerminal : public Microsoft::Console::Types::IControlAccessibilityInf
         _interactivity = winrt::make_self<MT::Control::implementation::ControlInteractivity>(*_settingsBridge, nullptr, *_connection, dispatcher);
         _core = _interactivity->Core();
 
-        _core->ScrollPositionChanged({ this, &HwndTerminal::_scrollPositionChanged });
-        _interactivity->ScrollPositionChanged({ this, &HwndTerminal::_scrollPositionChanged });
-        // TODO GH#20827 Hook up the clipboard stuff
+        _core->ScrollPositionChanged = [this](const MT::Control::implementation::CoreScrollPositionUpdate& update) {
+            _scrollPositionChanged(update);
+        };
+
+        _core->WriteToClipboard([this](auto&&, auto&& arg) {
+            _copyToClipboardRaised(arg);
+        });
+
+        _interactivity->PasteFromClipboard([this](auto&&, auto&&) {
+            _pasteRequestedRaised();
+        });
+    }
+
+    ~HwndTerminal()
+    {
+        if (_core)
+        {
+            _core->ScrollPositionChanged = nullptr;
+        }
     }
 
     /*( PUBLIC API )*/
@@ -409,12 +425,24 @@ struct HwndTerminal : public Microsoft::Console::Types::IControlAccessibilityInf
         return S_OK;
     }
 
+    HRESULT RegisterCopyToClipboardCallback(PSTRINGANDLENGTHCB callback)
+    {
+        _copyToClipboardCallback = callback;
+        return S_OK;
+    }
+
+    HRESULT RegisterPasteRequestedCallback(PNULLARYCB callback)
+    {
+        _pasteRequestedCallback = callback;
+        return S_OK;
+    }
+
     HRESULT TriggerResize(_In_ til::CoordType width, _In_ til::CoordType height, _Out_ til::size* dimensions)
     {
         if (!_initialized)
             return S_FALSE;
 
-        SetWindowPos(_hwnd.get(), nullptr, 0, 0, width, height, 0);
+        SetWindowPos(_hwnd.get(), nullptr, 0, 0, width, height, SWP_NOACTIVATE | SWP_NOZORDER);
 
         // **NOTE** The sizes we get here are unscaled ...
         auto dpi = GetDpiForWindow(_hwnd.get());
@@ -460,7 +488,7 @@ struct HwndTerminal : public Microsoft::Console::Types::IControlAccessibilityInf
 
     HRESULT UserScroll(int viewTop)
     {
-        _interactivity->UpdateScrollbar(static_cast<float>(viewTop) /* TODO(DH) */);
+        _interactivity->ScrollToOffset(static_cast<float>(viewTop), true /* scrollbar originated */);
         return S_OK;
     }
 
@@ -488,7 +516,7 @@ struct HwndTerminal : public Microsoft::Console::Types::IControlAccessibilityInf
         return S_OK;
     }
 
-    HRESULT RegisterWriteCallback(PWRITECB callback)
+    HRESULT RegisterWriteCallback(PSTRINGANDLENGTHCB callback)
     {
         _connection->_pfnWriteCallback = callback;
         return S_OK;
@@ -584,6 +612,18 @@ struct HwndTerminal : public Microsoft::Console::Types::IControlAccessibilityInf
         return _hwnd.get();
     }
 
+    HRESULT CopySelectionToClipboard() noexcept
+    {
+        _interactivity->CopySelectionToClipboard(false, false, MT::Control::CopyFormat::None);
+        return S_OK;
+    }
+
+    HRESULT PasteText(LPCWSTR text)
+    {
+        _core->WriteInputString(text, MT::Control::WriteInputStringType::Clipboard);
+        return S_OK;
+    }
+
 #pragma region HwndTerminal Accessibility
     til::size GetFontSize() const noexcept
     {
@@ -612,7 +652,7 @@ struct HwndTerminal : public Microsoft::Console::Types::IControlAccessibilityInf
         {
             return;
         }
-        _interactivity->UpdateScrollbar(static_cast<float>(NewWindow.top));
+        _interactivity->ScrollToOffset(static_cast<float>(NewWindow.top));
     }
 
     HRESULT GetHostUiaProvider(IRawElementProviderSimple** provider) noexcept
@@ -641,6 +681,8 @@ private:
     winrt::com_ptr<CallbackBasedConnection> _connection;
     winrt::com_ptr<BasicTerminalSettings> _settingsBridge;
     PSCROLLCB _scrollCallback{};
+    PSTRINGANDLENGTHCB _copyToClipboardCallback{};
+    PNULLARYCB _pasteRequestedCallback{};
 
     // Keep these ordered as-is for proper destruction.
     winrt::com_ptr<HwndTerminalAutomationPeer> _uiaProvider;
@@ -656,11 +698,32 @@ private:
     std::array<WORD, 4> _suppressedScanCodes{};
     size_t _suppressedScanCodeIndex;
 
-    void _scrollPositionChanged(const winrt::Windows::Foundation::IInspectable& i, const MT::Control::ScrollPositionChangedArgs& update)
+    void _scrollPositionChanged(const MT::Control::implementation::CoreScrollPositionUpdate& update)
     {
         if (_scrollCallback)
         {
-            _scrollCallback(update.ViewTop(), update.ViewHeight(), update.BufferSize());
+            _scrollCallback(
+                update.applyViewportTop,
+                update.viewportTop,
+                update.viewportHeight,
+                update.bufferHeight);
+        }
+    }
+
+    void _copyToClipboardRaised(const MT::Control::WriteToClipboardEventArgs& args)
+    {
+        if (_copyToClipboardCallback)
+        {
+            const auto data{ args.Plain() };
+            _copyToClipboardCallback(data.c_str(), data.size());
+        }
+    }
+
+    void _pasteRequestedRaised()
+    {
+        if (_pasteRequestedCallback)
+        {
+            _pasteRequestedCallback();
         }
     }
 
@@ -758,7 +821,7 @@ RECT HwndTerminal::TsfDataProvider::GetCursorPosition()
 
 void HwndTerminal::TsfDataProvider::HandleOutput(std::wstring_view text)
 {
-    _terminal->_core->SendInput(text);
+    _terminal->_core->WriteInputString(text, MT::Control::WriteInputStringType::Raw);
 }
 
 Microsoft::Console::Render::Renderer* HwndTerminal::TsfDataProvider::GetRenderer()

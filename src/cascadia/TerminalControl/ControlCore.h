@@ -77,6 +77,14 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         }
     };
 
+    struct CoreScrollPositionUpdate
+    {
+        bool applyViewportTop;
+        int viewportTop;
+        int viewportHeight;
+        int bufferHeight;
+    };
+
     struct ControlCore : winrt::implements<ControlCore, winrt::Windows::Foundation::IInspectable, ICoreState>
     {
     public:
@@ -128,8 +136,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         til::color ForegroundColor() const;
         til::color BackgroundColor() const;
 
-        void SendInput(std::wstring_view wstr);
-        void PasteText(const winrt::hstring& hstr);
+        void WriteInputString(const std::wstring_view& str, WriteInputStringType type);
         bool CopySelectionToClipboard(bool singleLine, bool withControlSequences, const CopyFormat formats);
         void SelectAll();
         void ClearSelection();
@@ -152,7 +159,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         void ClearHoveredCell();
         std::wstring GetHyperlink(const Core::Point position) const;
         winrt::hstring HoveredUriText() const;
-        Windows::Foundation::IReference<Core::Point> HoveredCell() const;
+        til::rect HoveredHyperlinkRect() const noexcept;
 
         ::Microsoft::Console::Render::IRenderData* GetRenderData() const;
 
@@ -212,7 +219,8 @@ namespace winrt::Microsoft::Terminal::Control::implementation
                             const ::Microsoft::Terminal::Core::ControlKeyStates states,
                             const short wheelDelta,
                             const ::Microsoft::Console::VirtualTerminal::TerminalInput::MouseButtonState state);
-        void UserScrollViewport(const int viewTop);
+        void UserScrollViewport(const int viewTop, bool fromScrollBar = false);
+        void ResetCursorBlinkTimeout();
 
         void ClearBuffer(Control::ClearBufferType clearType);
 
@@ -255,6 +263,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         void AdjustOpacity(const float opacity, const bool relative);
 
         void WindowVisibilityChanged(const bool showOrHide);
+        void ContentVisibilityChanged(const bool visible);
 
         uint64_t OwningHwnd();
         void OwningHwnd(uint64_t owner);
@@ -283,6 +292,9 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         RUNTIME_SETTING(float, FocusedOpacity, FocusedAppearance().Opacity());
         RUNTIME_SETTING(bool, UseAcrylic, _settings.UseAcrylic());
 
+        // -------------------------------- Events ---------------------------------------
+        std::function<void(CoreScrollPositionUpdate)> ScrollPositionChanged;
+
         // -------------------------------- WinRT Events ---------------------------------
         // clang-format off
         til::typed_event<IInspectable, Control::FontSizeChangedArgs> FontSizeChanged;
@@ -292,7 +304,6 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         til::typed_event<> WarningBell;
         til::typed_event<> TabColorChanged;
         til::typed_event<> BackgroundColorChanged;
-        til::typed_event<IInspectable, Control::ScrollPositionChangedArgs> ScrollPositionChanged;
         til::typed_event<> TaskbarProgressChanged;
         til::typed_event<> ConnectionStateChanged;
         til::typed_event<> HoveredHyperlinkChanged;
@@ -320,13 +331,13 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         {
             std::unique_ptr<til::throttled_func<>> outputIdle;
             std::unique_ptr<til::throttled_func<bool>> focusChanged;
-            std::shared_ptr<ThrottledFunc<Control::ScrollPositionChangedArgs>> updateScrollBar;
+            std::shared_ptr<ThrottledFunc<CoreScrollPositionUpdate>> updateScrollBar;
         };
 
         void _setupDispatcherAndCallbacks();
         void _closeConnection();
 
-        bool _setFontSizeUnderLock(float fontSize);
+        bool _setFontSizeUnderLock();
         void _updateFont();
         void _raiseFontSizeChanged();
         void _refreshSizeUnderLock();
@@ -335,6 +346,9 @@ namespace winrt::Microsoft::Terminal::Control::implementation
 
         void _handleControlC();
         void _sendInputToConnection(std::wstring_view wstr);
+        void _sendInput(std::wstring_view wstr);
+
+        void _emitScrollUpdate(const SharedState&, const CoreScrollPositionUpdate& update);
 
 #pragma region TerminalCoreCallbacks
         void _terminalWarningBell();
@@ -418,6 +432,8 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         float _compositionScale{ 0 };
         uint8_t _renderFailures{ 0 };
         bool _forceCursorVisible = false;
+        bool _windowVisible = true;
+        bool _contentVisible = true;
 
         // Audio stuff.
         MidiAudio _midiAudio;
@@ -432,10 +448,9 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         til::point _contextMenuBufferPosition{ 0, 0 };
         Windows::Foundation::Collections::IVector<hstring> _cachedQuickFixes{ nullptr };
         ::Search _searcher;
-        std::optional<interval_tree::IntervalTree<til::point, size_t>::interval> _lastHoveredInterval;
         std::optional<wchar_t> _leadingSurrogate;
         std::optional<til::point> _lastHoveredCell;
-        uint16_t _lastHoveredId{ 0 };
+        ::Microsoft::Terminal::Core::Terminal::HyperlinkInfo _lastHoveredLink;
         std::atomic<bool> _initializedTerminal{ false };
         bool _isReadOnly{ false };
         bool _closing{ false };

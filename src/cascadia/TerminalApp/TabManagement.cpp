@@ -100,13 +100,7 @@ namespace winrt::TerminalApp::implementation
     // - insertPosition: Optional parameter to indicate the position of tab.
     void TerminalPage::_InitializeTab(winrt::com_ptr<Tab> newTabImpl, uint32_t insertPosition)
     {
-        newTabImpl->Initialize();
-
-        // Push the current settings into the tab on when it's initialized.
-        // _RefreshUIForSettingsReload will also do this when settings are hot
-        // reloaded, but we need this here to make sure we pass our current
-        // window settings to the tab too.
-        newTabImpl->UpdateSettings(_settings, _currentWindowSettings());
+        newTabImpl->Initialize(_currentWindowSettings());
 
         // If insert position is not passed, calculate it
         if (insertPosition == -1)
@@ -277,16 +271,6 @@ namespace winrt::TerminalApp::implementation
             // collapse/show the row that the tabs are in.
             // NaN is the special value XAML uses for "Auto" sizing.
             _tabRow.Height(isVisible ? NAN : 0);
-        }
-    }
-
-    // Method Description:
-    // - Duplicates the current focused tab
-    void TerminalPage::_DuplicateFocusedTab()
-    {
-        if (const auto activeTab{ _GetFocusedTabImpl() })
-        {
-            _DuplicateTab(*activeTab);
         }
     }
 

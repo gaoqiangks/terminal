@@ -330,8 +330,8 @@
         },
         "size": {
           "default": 12,
-          "description": "Size of the font in points.",
-          "minimum": 1,
+          "description": "Size of the font in points. To achieve font sizing in the style of the Windows Console set this to 0 and cellHeight to e.g. \"16px\".",
+          "minimum": 0,
           "type": "number"
         },
         "weight": {
@@ -2377,7 +2377,7 @@
           ]
         },
         "keys": {
-          "description": "Defines the key combinations used to call the command. It must be composed of...\n -any number of modifiers (ctrl/alt/shift)\n -a non-modifier key",
+          "description": "A single key combination, such as ctrl+shift+v. To bind multiple shortcuts to the same action, add a separate keybinding for each shortcut with the same id.",
           "oneOf": [
             {
               "$ref": "#/$defs/KeyChordSegment"
@@ -2387,6 +2387,7 @@
                 "$ref": "#/$defs/KeyChordSegment"
               },
               "minItems": 1,
+              "maxItems": 1,
               "type": "array"
             }
           ]
@@ -2751,6 +2752,11 @@
           "description": "When set to true, the window will snap to the nearest character boundary on resize. When false, the window will resize smoothly",
           "type": "boolean"
         },
+        "showResizeOverlay": {
+          "default": true,
+          "description": "When set to true, the terminal shows its size (columns × rows) in an overlay while it is being resized. When false, the overlay is never shown.",
+          "type": "boolean"
+        },
         "tabWidthMode": {
           "default": "equal",
           "description": "Sets the width of the tabs. Possible values include:\n -\"equal\" sizes each tab to the same width\n -\"titleLength\" sizes each tab to the length of its title\n -\"compact\" sizes each tab to the length of its title when focused, and shrinks to the size of only the icon when the tab is unfocused.",
@@ -2898,6 +2904,11 @@
           "description": "When set to true, the terminal will support the DECRQCRA (Request Checksum of Rectangular Area) escape sequence.",
           "type": "boolean"
         },
+        "compatibility.allowCursorBlinking": {
+          "default": true,
+          "description": "Allows applications to change cursor blinking.",
+          "type": "boolean"
+        },
         "compatibility.allowOSC52": {
           "default": true,
           "description": "When set to true, VT applications will be allowed to set the contents of the local clipboard using OSC 52 (Manipulate Selection Data).",
@@ -3032,6 +3043,11 @@
           ],
           "description": "Sets the color of the cursor. Overrides the cursor color from the color scheme. Uses hex color format: \"#rrggbb\"."
         },
+        "cursorBlinking": {
+          "default": true,
+          "description": "Sets the default cursor blinking state, restored by DECSCUSR 0 and RIS. Applications can change this state.",
+          "type": "boolean"
+        },
         "cursorHeight": {
           "description": "Sets the percentage height of the cursor starting from the bottom. Only works when cursorShape is set to \"vintage\". Accepts values from 1-100.",
           "maximum": 100,
@@ -3129,7 +3145,7 @@
           "type": "number",
           "description": "[Deprecated] Replaced with the \"size\" setting within the \"font\" object.",
           "default": 12,
-          "minimum": 1,
+          "minimum": 0,
           "deprecated": true
         },
         "fontWeight": {
@@ -3190,7 +3206,7 @@
           "type": "boolean"
         },
         "historySize": {
-          "default": 9001,
+          "default": 16384,
           "description": "The number of lines above the ones displayed in the window you can scroll back to.",
           "minimum": -1,
           "type": "integer"
